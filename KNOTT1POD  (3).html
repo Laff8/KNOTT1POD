@@ -1,0 +1,155 @@
+<meta name='viewport' content='width=device-width, initial-scale=1'/><!DOCTYPE html><html lang="no">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <title>KNOTT1POD — Offisiell podkast-hub</title>
+  <meta name="description" content="KNOTT1POD — Alle episodar automatisk frå RSS. Avspeling i Spotify-embed, slik at lyttingar tel." />
+  <meta property="og:title" content="KNOTT1POD — Offisiell podkast-hub" />
+  <meta property="og:description" content="Auto-oppdaterande episodar frå RSS + Spotify-embeds (lyttingar tel)." />
+  <meta property="og:type" content="website" />
+  <meta property="og:image" content="/og-knott1pod.png" />
+  <meta name="theme-color" content="#101820" />
+  <style>
+    body{margin:0;font-family:system-ui,-apple-system,Segoe UI,Roboto,Ubuntu,Cantarell,Noto Sans,Arial;background:#101820;color:#E9EEF3}
+    header,footer{background:#0F151B;padding:1em}
+    .wrap{max-width:1100px;margin:auto;padding-inline:14px}
+    .logo{background:#FEE715;color:#101820;padding:.5em 1em;font-weight:800;border-radius:10px;display:inline-block}
+    h1{margin:.4em 0}
+    .grid{display:grid;gap:1em;grid-template-columns:repeat(auto-fill,minmax(250px,1fr))}
+    .card{background:#0F151B;border:1px solid #1E2731;border-radius:12px;overflow:hidden;cursor:pointer}
+    .thumb{aspect-ratio:16/9;background:#0d1217;display:grid;place-items:center}
+    .thumb img{width:100%;height:100%;object-fit:cover;display:block}
+    .body{padding:12px}
+    .hint{color:#A3B0BD;font-size:.92em}
+    dialog{border:0;padding:0;background:transparent}
+    .modal{max-width:min(760px,92vw);margin:6% auto;background:#0F151B;border:1px solid #1E2731;border-radius:14px;overflow:hidden}
+    .modal header{padding:12px 14px;background:#111820;display:flex;gap:10px;justify-content:space-between;align-items:center}
+    .modal .content{padding:14px}
+    .notice{padding:.75em 1em;border:1px dashed #2b3744;border-radius:10px;background:#0b1218;color:#cfe3ff;margin:.8em 0}
+    .btn{display:inline-block;padding:.55em .9em;border-radius:999px;background:#FEE715;color:#101820;font-weight:700;border:0}
+  </style>
+</head>
+<body>
+<header class="wrap">
+  <span class="logo">KP</span> <strong>KNOTT1POD</strong>
+</header>
+<main class="wrap">
+  <h1>Alle episodar</h1>
+  <p id="episodeCount">Laster episodar…</p>
+  <div id="localWarning" class="notice" style="display:none">Du opnar fila lokalt (<code>file://</code> / <code>content://</code>). Nokre nettlesarar blokkerer henting av RSS då. Last gjerne opp fila til domenet ditt (t.d. <strong>https://knott1.io/</strong>) eller bruk ein enkel lokal webserver-app. Eg prøver fleire metodar likevel 👇</div>
+  <section id="grid" class="grid"></section>
+</main>
+<footer class="wrap">© 2025 KNOTT1POD — Avspeling skjer i Spotify (lyttingar tel).</footer><script>
+const RSS_URL = 'https://anchor.fm/s/10357372c/podcast/rss';
+const grid = document.getElementById('grid');
+const episodeCount = document.getElementById('episodeCount');
+
+// Vis varsel dersom fila opnast lokalt på mobil/pc
+if (location.protocol === 'file:' || location.href.startsWith('content:')) {
+  document.getElementById('localWarning').style.display = 'block';
+}
+
+async function fetchRSS(){
+  // Prøv fleire CORS-vennlege vegar
+  const candidates = [
+    // AllOrigins JSON -> { contents }
+    { url: `https://api.allorigins.win/get?url=${encodeURIComponent(RSS_URL)}`, mode: 'allorigins' },
+    // r.jina.ai speglar innhald utan CORS
+    { url: `https://r.jina.ai/http/${RSS_URL.replace(/^https?:\/\//,'')}`, mode: 'direct' },
+    // Direkte (kan feile på CORS, men funkar ofte når hosta på domene)
+    { url: RSS_URL, mode: 'direct' },
+  ];
+  for (const c of candidates){
+    try{
+      const r = await fetch(c.url);
+      if(!r.ok) continue;
+      if(c.mode === 'allorigins'){
+        const j = await r.json();
+        if(j && j.contents) return j.contents;
+      } else {
+        return await r.text();
+      }
+    }catch(e){ /* prøv neste */ }
+  }
+  throw new Error('Klarte ikkje hente RSS via nokon metode');
+}
+
+function parseRSS(xmlText){
+  const doc = new DOMParser().parseFromString(xmlText, 'application/xml');
+  const items = Array.from(doc.getElementsByTagName('item'));
+  const pick = (el, sel) => el.getElementsByTagName(sel)[0]?.textContent || '';
+  const pickAttr = (el, tag, attr) => el.getElementsByTagName(tag)[0]?.getAttribute(attr) || '';
+  return items.map(it=>{
+    const title = pick(it,'title').trim();
+    const link  = pick(it,'link').trim();
+    const pub   = pick(it,'pubDate');
+    const img   = pickAttr(it,'itunes:image','href') || pickAttr(it,'media:thumbnail','url') || '';
+    const guid  = pick(it,'guid') || link || title;
+    const dur   = pick(it,'itunes:duration');
+    // Forsøk å finne Spotify episode-id
+    let spotifyId = '';
+    const enc = it.getElementsByTagName('enclosure')[0]?.getAttribute('url') || '';
+    for (const c of [link, guid, enc]){
+      const m = (c||'').match(/open\.spotify\.com\/episode\/([a-zA-Z0-9]+)/);
+      if(m){ spotifyId = m[1]; break; }
+    }
+    return { id: spotifyId || guid, spotifyId, title, link, pubDate: pub, image: img, duration: dur };
+  });
+}
+
+function fmtDate(d){ try{ return new Date(d).toLocaleDateString('no-NO'); }catch{ return '' } }
+function escapeHTML(s){ return (s||'').replace(/[&<>"']/g,m=>({"&":"&amp;","<":"&lt;",">":"&gt;","\"":"&quot;"}[m])); }
+
+function render(list){
+  episodeCount.textContent = `Viser ${list.length} episodar`;
+  grid.innerHTML = list.map(ep=>{
+    const img = ep.image ? `<img src="${ep.image}" alt="${escapeHTML(ep.title)}">` : '<div style="width:100%;height:100%;display:grid;place-items:center;color:#111;background:linear-gradient(135deg,#FEE715,#FFE55E);font-weight:900">KNOTT1POD</div>';
+    const date = fmtDate(ep.pubDate);
+    return `
+      <article class="card" data-id="${encodeURIComponent(ep.id)}" data-link="${encodeURIComponent(ep.link)}" data-spotify="${ep.spotifyId||''}">
+        <div class="thumb">${img}</div>
+        <div class="body">
+          <h3 style="margin:0 0 6px;font-size:18px">${escapeHTML(ep.title)}</h3>
+          <div class="hint">${date?`📅 ${date}`:''}</div>
+        </div>
+      </article>`;
+  }).join('');
+  grid.querySelectorAll('.card').forEach(c=>c.addEventListener('click',()=>openEpisode(c.dataset.spotify, decodeURIComponent(c.dataset.link), decodeURIComponent(c.dataset.id))));
+}
+
+function openEpisode(spotifyId, link, id){
+  // Dersom vi ikkje fann ein Spotify-episode-ID i RSS, opnar vi lenka (som typisk er podcasters.spotify.com/…)
+  if(!spotifyId){
+    window.open(link || `https://open.spotify.com/show/55fONECCay0eR6IXqIgpYv`, '_blank');
+    return;
+  }
+  const dlg = document.createElement('dialog');
+  dlg.innerHTML = `
+    <div class="modal">
+      <header><span>Episode</span><button class="btn" onclick="this.closest('dialog').close()">Lukk</button></header>
+      <div class="content">
+        <iframe style="border-radius:12px" src="https://open.spotify.com/embed/episode/${spotifyId}" width="100%" height="232" frameborder="0" allow="autoplay; clipboard-write; encrypted-media; fullscreen; picture-in-picture"></iframe>
+      </div>
+    </div>`;
+  document.body.appendChild(dlg);
+  dlg.showModal();
+  dlg.addEventListener('close',()=>dlg.remove());
+}
+
+(async()=>{
+  try{
+    const xml = await fetchRSS();
+    const eps = parseRSS(xml);
+    if(!eps.length){
+      episodeCount.textContent = 'Viser 0 episodar';
+      grid.innerHTML = '<div class="notice">Fann ingen element i RSS akkurat no. Om du testar frå telefon og ser <code>content://</code> i adresselinja, last opp fila til domenet ditt og prøv der.</div>';
+    } else {
+      render(eps);
+    }
+  } catch(e){
+    episodeCount.textContent = 'Viser 0 episodar';
+    grid.innerHTML = `<div class="notice">Klarte ikkje hente episodane. Feil: ${escapeHTML(e.message||'ukjent')}<br>Prøv å laste sida på nytt, eller test frå domenet ditt (CORS kan blokkere når fila er lokal).</div>`;
+  }
+})();
+</script></body>
+</html>
