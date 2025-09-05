@@ -1,0 +1,96 @@
+<!DOCTYPE html>
+<html lang="no">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>KNOTT1POD – Offisiell podkast-hub</title>
+  <link rel="icon" type="image/svg+xml" href="favicon.svg">
+  <style>
+    body {
+      font-family: system-ui, sans-serif;
+      margin: 0;
+      background: #101820;
+      color: #FEE715;
+    }
+    header {
+      text-align: center;
+      padding: 2rem;
+    }
+    header h1 { margin: 0; }
+    #episodes {
+      display: grid;
+      gap: 1rem;
+      padding: 1rem;
+      grid-template-columns: repeat(auto-fit, minmax(300px, 1fr));
+    }
+    .episode {
+      background: #1a1a1a;
+      border-radius: 10px;
+      padding: 1rem;
+      color: #fff;
+    }
+    form {
+      background: #1a1a1a;
+      padding: 1rem;
+      margin: 2rem auto;
+      max-width: 400px;
+      border-radius: 10px;
+    }
+    form input, form textarea, form button {
+      width: 100%;
+      margin: 0.5rem 0;
+      padding: 0.8rem;
+      border: none;
+      border-radius: 5px;
+    }
+    form button {
+      background: #FEE715;
+      color: #101820;
+      font-weight: bold;
+      cursor: pointer;
+    }
+  </style>
+</head>
+<body>
+  <header>
+    <h1>🎧 KNOTT1POD</h1>
+    <p>Alle episodar – oppdatert direkte frå Spotify</p>
+  </header>
+
+  <section id="episodes">Laster inn episodar…</section>
+
+  <form action="https://formspree.io/f/YOUR_ENDPOINT" method="POST">
+    <h2>Kontakt oss</h2>
+    <input type="text" name="name" placeholder="Ditt namn" required>
+    <input type="email" name="_replyto" placeholder="Din e-post" required>
+    <textarea name="message" placeholder="Melding" rows="4" required></textarea>
+    <button type="submit">Send</button>
+  </form>
+
+  <script>
+    async function loadRSS() {
+      try {
+        const res = await fetch("https://anchor.fm/s/10357372c/podcast/rss");
+        const text = await res.text();
+        const parser = new DOMParser();
+        const xml = parser.parseFromString(text, "application/xml");
+        const items = xml.querySelectorAll("item");
+        const episodesDiv = document.getElementById("episodes");
+        episodesDiv.innerHTML = "";
+        items.forEach(item => {
+          const title = item.querySelector("title")?.textContent;
+          const link = item.querySelector("link")?.textContent;
+          const desc = item.querySelector("description")?.textContent;
+          const ep = document.createElement("div");
+          ep.className = "episode";
+          ep.innerHTML = `<h3>${title}</h3><p>${desc}</p><a href="${link}" target="_blank">▶ Spill av</a>`;
+          episodesDiv.appendChild(ep);
+        });
+      } catch (e) {
+        document.getElementById("episodes").innerHTML = "Klarte ikkje laste episodar.";
+      }
+    }
+    loadRSS();
+  </script>
+</body>
+</html>
